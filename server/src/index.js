@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const events = require('./modules/events/routes/events.routes');
 const reservations = require('./modules/reservations/reservations.routes');
 const payments = require('./modules/payments/payments.routes');
 const { pool } = require('./config/db');
@@ -7,6 +8,7 @@ const { startExpirationJob } = require('./jobs/expireReservations');
 const app = express();
 app.get('/health', async (_req, res, next) => { try { await pool.query('SELECT 1'); res.json({ success: true, data: { status: 'ok' } }); } catch (error) { next(error); } });
 app.use(express.json({ verify: (req, _res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
+app.use('/api/events', events);
 app.use('/api/reservations', reservations);
 app.use('/api/organizer/events', reservations);
 app.use((error, _req, res, _next) => { console.error(error); res.status(500).json({ success: false, message: 'Erreur interne du serveur.' }); });

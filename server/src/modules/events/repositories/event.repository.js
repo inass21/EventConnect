@@ -84,7 +84,7 @@ async function findById(id) {
 }
 
 // Ajouter un événement
-async function create(event) {
+async function create(event, queryable = pool) {
     const {
         organizerId,
         title,
@@ -95,7 +95,7 @@ async function create(event) {
         capacity
     } = event;
 
-    const result = await pool.query(
+    const result = await queryable.query(
         `INSERT INTO events
         (organizer_id, title, category, city, event_date, price, capacity)
         VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -135,14 +135,83 @@ async function update(id, event) {
 }
 
 // Modifier le statut d'un événement
-async function setStatus(id, status) {
-    const result = await pool.query(
+async function setStatus(id, status, queryable = pool) {
+    const result = await queryable.query(
         `UPDATE events
          SET status = $1,
              updated_at = NOW()
          WHERE id = $2
          RETURNING *`,
         [status, id]
+    );
+
+    return result.rows[0] || null;
+}
+
+async function findByIdWithOrganizer(id) {
+    const result = await pool.query(
+        `SELECT e.*, u.name AS organizer_name, v.reserved_seats
+         FROM events e
+         JOIN users u ON u.id = e.organizer_id
+         LEFT JOIN v_event_seats v ON v.event_id = e.id
+         WHERE e.id = $1`,
+        [id]
+    );
+
+    return result.rows[0] || null;
+}
+
+async function findByIdForUpdate(client, id) {
+    const result = await client.query(
+        `SELECT id, organizer_id, capacity, status
+         FROM events
+         WHERE id = $1
+         FOR UPDATE`,
+        [id]
+    );
+
+    return result.rows[0] || null;
+}
+
+async function updateInTransaction(client, id, event) {
+    const result = await client.query(
+        `UPDATE events
+         SET title = COALESCE($1, title),
+             category = COALESCE($2, category),
+             city = COALESCE($3, city),
+             event_date = COALESCE($4, event_date),
+             price = COALESCE($5, price),
+             capacity = COALESCE($6, capacity),
+             updated_at = NOW()
+         WHERE id = $7
+         RETURNING *`,
+        [
+            event.title,
+            event.category,
+            event.city,
+            event.eventDate,
+            event.price,
+            event.capacity,
+            id
+        ]
+    );
+
+    return result.rows[0] || null;
+}
+
+async function hasAnyReservations(eventId, queryable = pool) {
+    const result = await queryable.query(
+        'SELECT EXISTS (SELECT 1 FROM reservations WHERE event_id = $1) AS has_reservations',
+        [eventId]
+    );
+
+    return result.rows[0].has_reservations;
+}
+
+async function deleteInTransaction(client, id) {
+    const result = await client.query(
+        'DELETE FROM events WHERE id = $1 RETURNING id',
+        [id]
     );
 
     return result.rows[0] || null;
@@ -167,5 +236,10 @@ module.exports = {
     create,
     update,
     setStatus,
-    listByOrganizer
+    listByOrganizer,
+    findByIdWithOrganizer,
+    findByIdForUpdate,
+    updateInTransaction,
+    hasAnyReservations,
+    deleteInTransaction
 };
